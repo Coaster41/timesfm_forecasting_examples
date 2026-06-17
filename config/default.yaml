@@ -1,0 +1,56 @@
+# Default configuration for the TimesFM forecasting examples pipeline.
+#
+# The pipeline has three stages, each driven by this file:
+#   scripts/01_build_dataset.py  -> selects time series + groupings -> data/raw/series.h5
+#   scripts/02_run_forecasts.py  -> TimesFM 2.5 quantile forecasts  -> data/forecasts/forecasts.h5
+#   scripts/03_evaluate.py       -> calibration metrics            -> results/metrics/
+#
+# Everything is stored in HDF5 so it is readable natively from both Python
+# (h5py) and MATLAB (h5read / h5info). See matlab/load_example.m.
+
+paths:
+  # Source datasets (GIFT-Eval, stored as HuggingFace `datasets` arrow folders).
+  gifteval_test_dir: /srv/disk00/ctadler/uni2ts/datasets/giftevaltest
+  gifteval_pretrain_dir: /srv/disk00/ctadler/uni2ts/datasets/giftevalpretrain
+  # New datasets downloaded later should also live under uni2ts/datasets.
+  raw_file: data/raw/series.h5
+  forecast_file: data/forecasts/forecasts.h5
+  results_dir: results
+
+dataset:
+  min_length: 1000          # keep series with at least this many observations...
+  max_series_per_group: 400 # ...cap each (dataset, freq) group at this many series
+  max_total_series: 5000    # global cap across all groups
+  seed: 0
+
+forecast:
+  context_length: 2048      # max number of past values fed to the model
+  quantile_levels: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]  # 9 deciles, median at index 4
+  device: cuda:6            # set to a free GPU (cuda:N) or "cpu"
+  batch_size: 64
+
+# Each entry below becomes one (dataset, freq) GROUP. Groups give the data its
+# structure: series in the same group share a domain, source, and sampling
+# frequency -- the analogue of "reviews for products in the same category".
+# Coarser groupings (domain) and finer ones (dataset/freq) are all recorded in
+# the metadata so the advisor can slice the data multiple ways.
+#
+# Fields:
+#   dataset       folder name under gifteval_test_dir
+#   freq          sub-folder (sampling frequency); omit if the dataset is flat
+#   domain        coarse grouping label
+#   horizon       number of future steps to forecast (T+1 .. T+horizon)
+#   min_length    optional per-group override of dataset.min_length
+#   hierarchical  optional flag: item_id encodes a nested hierarchy
+groups:
+  - {dataset: electricity,                freq: H,   domain: Energy,    horizon: 48}
+  - {dataset: electricity,                freq: 15T, domain: Energy,    horizon: 96}
+  - {dataset: electricity,                freq: D,   domain: Energy,    horizon: 30}
+  - {dataset: solar,                      freq: H,   domain: Energy,    horizon: 48}
+  - {dataset: solar,                      freq: 10T, domain: Energy,    horizon: 144}
+  - {dataset: LOOP_SEATTLE,               freq: H,   domain: Transport, horizon: 48}
+  - {dataset: LOOP_SEATTLE,               freq: 5T,  domain: Transport, horizon: 288}
+  - {dataset: SZ_TAXI,                    freq: 15T, domain: Transport, horizon: 96}
+  - {dataset: kdd_cup_2018_with_missing,  freq: H,   domain: Nature,    horizon: 48}
+  - {dataset: hierarchical_sales,         freq: D,   domain: Sales,     horizon: 30, hierarchical: true}
+  - {dataset: m4_hourly,                  freq: null, domain: Econ/Fin, horizon: 48, min_length: 0}

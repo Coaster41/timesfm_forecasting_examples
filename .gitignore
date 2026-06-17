@@ -1,0 +1,19 @@
+# Generated data and results (regenerate via the scripts)
+data/raw/*
+data/forecasts/*
+results/metrics/*
+results/figures/*
+!data/.gitkeep
+!results/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+*.egg-info/
+.venv/
+venv/
+
+# OS / editor
+.DS_Store
+*.swp
