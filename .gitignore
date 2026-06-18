@@ -17,3 +17,7 @@ venv/
 # OS / editor
 .DS_Store
 *.swp
+
+# Slurm job logs
+slurm/logs/*
+!slurm/logs/.gitkeep

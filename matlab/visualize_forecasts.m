@@ -95,7 +95,12 @@ function plot_forecast(g, levels, row, ctxTail)
     q = squeeze(g.quantiles(row, :, :));      % [Q, H]
 
     tCtx = (-numel(ctx):-1);
-    tFut = (1:H);
+    % Use the stored lead times so a sparse save_horizons grid plots correctly.
+    if isfield(g, 'lead_time') && numel(g.lead_time) == H
+        tFut = g.lead_time(:)';
+    else
+        tFut = (1:H);
+    end
     medIdx = floor(numel(levels) / 2) + 1;
 
     figure; hold on;

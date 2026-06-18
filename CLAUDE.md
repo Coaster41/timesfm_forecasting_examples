@@ -28,6 +28,8 @@ pyarrow, matplotlib, scipy, pyyaml, jupyter. The only package this repo added is
 # Full pipeline (each stage reads config/default.yaml)
 python scripts/01_build_dataset.py                      # GIFT-Eval -> data/raw/series.h5 + metadata.csv
 python scripts/02_run_forecasts.py --device cuda:6      # -> data/forecasts/forecasts.h5
+python scripts/02_run_forecasts.py --devices cuda:6,cuda:7   # multi-GPU (one worker/GPU)
+sbatch slurm/run_forecasts.sh                           # multi-GPU stage 2 on markov-2
 python scripts/03_evaluate.py                           # -> results/metrics/*.csv
 
 # Fast smoke test (few series per group)
@@ -39,6 +41,9 @@ python scripts/03_evaluate.py
 python notebooks/_make_notebooks.py
 # Execute headless to verify they run:
 jupyter nbconvert --to notebook --execute --inplace notebooks/02_visualize_forecasts.ipynb
+# Notebook 03 visualises strided runs; point it at a stride>0 forecast file:
+TFF_FORECAST_FILE=data/forecasts/forecasts.h5 \
+  jupyter nbconvert --to notebook --execute --inplace notebooks/03_stride_forecasts.ipynb
 ```
 
 There is no test suite or linter; verification is by running the pipeline / the
@@ -55,7 +60,10 @@ to HDF5 and the next stage reads it back — stages are decoupled and rerunnable
 2. **Forecast** (`forecast.py` + `model.py` → `storage.save_forecasts`): splits
    each series into context (up to `context_length`) and a held-out horizon,
    runs TimesFM, writes quantiles + point + actuals to
-   `data/forecasts/forecasts.h5`.
+   `data/forecasts/forecasts.h5`. Windows are either a few **random** cutoffs
+   (`stride: 0`) or a **rolling origin** every `stride` steps; the total per
+   group is capped by `max_forecasts_per_group` and the stored lead times thinned
+   by `save_horizons`. Runs on one GPU or many (`--devices` / `forecast.devices`).
 3. **Evaluate** (`metrics.py`): calibration/accuracy metrics → `results/metrics/`.
 
 `src/timesfm_forecasting/` is the package; scripts add `src/` to the path via
@@ -76,6 +84,21 @@ to HDF5 and the next stage reads it back — stages are decoupled and rerunnable
   separate mean/point forecast stored in `point`. `DEFAULT_QUANTILE_LEVELS` in
   `model.py` and `quantile_levels` in the config must stay aligned with the
   model's output (cols 1:10 of `full_preds`; col 0 is the point).
+- **Rolling windows & strides.** `forecast.stride` selects window sampling:
+  `0` = up to `max_windows_per_series` random cutoffs (original); `>0` = a
+  forecast every `stride` steps. A windowed series writes multiple rows sharing
+  `series_id`, distinguished by `cutoff_offset`. `max_forecasts_per_group` caps
+  the row count (excess **randomly** subsampled); `max_forecasts_per_context`
+  instead caps each series to its **first N** windows (deterministic) and only
+  applies when `*_per_group` is null (both set → warning, group cap wins);
+  `save_horizons` stores only a subset of lead times so `lead_time`/`H` can be
+  sparse. Sampling is seeded **per group** (`forecast._group_rng`) so output is
+  identical regardless of GPU sharding.
+- **Multi-GPU.** `run_forecasts_multi` partitions whole groups across `devices`
+  (balanced by series count) and forecasts each shard in its own spawn process
+  (one TimesFM per GPU). `slurm/run_forecasts.sh` runs it on **markov-2** (the
+  only node where `/srv/disk00` is local); GPUs inside a Slurm allocation are
+  renumbered to `cuda:0…`. It is one task that spawns the workers, not `srun`.
 
 ### TimesFM gotcha (already handled — do not regress)
 

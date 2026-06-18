@@ -14,10 +14,11 @@ function res = evaluate_group(group, levels)
 
     q = group.quantiles;
     a = group.actuals;
+    if isfield(group, 'lead_time'), lt = group.lead_time; else, lt = []; end
     res = struct();
     res.summary           = tff.summary_metrics(q, a, levels);
     res.coverage_by_level = tff.coverage_by_level(q, a, levels);
-    res.coverage_by_lead  = tff.coverage_by_lead(q, a, levels);
+    res.coverage_by_lead  = tff.coverage_by_lead(q, a, levels, lt);
     res.pinball_by_level  = tff.pinball_by_level(q, a, levels);
     res.interval_coverage = tff.interval_coverage(q, a, levels);
     res.pce               = tff.pce(q, a, levels);

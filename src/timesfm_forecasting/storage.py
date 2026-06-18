@@ -26,8 +26,14 @@ forecast file (data/forecasts/forecasts.h5)::
     /<group>/actuals        [n, H]   ground truth for T+1 .. T+H
     /<group>/point          [n, H]   point/mean forecast
     /<group>/quantiles      [n, Q, H]
-    /<group>/lead_time      [H]      1 .. H
-    attrs: dataset, domain, freq, horizon
+    /<group>/lead_time      [H]      stored lead times (1..horizon, or a sparse
+                                     subset when forecast.save_horizons is set)
+    attrs: dataset, domain, freq, horizon, stride
+
+Note: H here is the number of *stored* lead times (== len(lead_time)), which is
+the full horizon unless forecast.save_horizons selects a subset. With
+forecast.stride > 0 a series contributes several rows (one per rolling cutoff),
+all sharing the same series_id and distinguished by cutoff_offset.
 """
 from __future__ import annotations
 
@@ -113,8 +119,13 @@ def save_forecasts(path, quantile_levels, group_results: dict) -> None:
             g.create_dataset("actuals", data=np.asarray(res["actuals"], dtype=np.float32), compression="gzip")
             g.create_dataset("point", data=np.asarray(res["point"], dtype=np.float32), compression="gzip")
             g.create_dataset("quantiles", data=np.asarray(res["quantiles"], dtype=np.float32), compression="gzip")
-            g.create_dataset("lead_time", data=np.arange(1, H + 1, dtype=np.int64))
-            for k in ("dataset", "domain", "freq", "horizon"):
+            # lead_time may be a sparse subset of 1..horizon (forecast.save_horizons);
+            # default to the contiguous grid for back-compatibility.
+            lead_time = res.get("lead_time")
+            if lead_time is None:
+                lead_time = np.arange(1, H + 1, dtype=np.int64)
+            g.create_dataset("lead_time", data=np.asarray(lead_time, dtype=np.int64))
+            for k in ("dataset", "domain", "freq", "horizon", "stride"):
                 if k in res:
                     g.attrs[k] = res[k]
 
@@ -144,12 +155,18 @@ def load_forecasts(path) -> dict:
     return out
 
 
-def load_raw(path) -> dict:
-    """Read raw series back into a nested dict keyed by group_id."""
+def load_raw(path, only=None) -> dict:
+    """Read raw series back into a nested dict keyed by group_id.
+
+    ``only`` optionally restricts the read to a subset of group ids (used by the
+    multi-GPU workers so each process only loads its assigned groups)."""
     path = Path(path)
+    only = set(only) if only is not None else None
     out: dict = {}
     with h5py.File(path, "r") as f:
         for gid in f:
+            if only is not None and gid not in only:
+                continue
             g = f[gid]
             out[gid] = {
                 "target": g["target"][:],

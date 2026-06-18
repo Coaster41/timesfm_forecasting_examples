@@ -27,8 +27,32 @@ forecast:
   context_length: 2048      # max number of past values fed to the model
   quantile_levels: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]  # 9 deciles, median at index 4
   device: cuda:7            # set to a free GPU (cuda:N) or "cpu"
+  devices: null             # optional list for multi-GPU, e.g. [cuda:6, cuda:7]; overrides device when set
   batch_size: 64
-  max_windows_per_series: 3 # series longer than context+horizon are split into up to N random windows
+  max_windows_per_series: 3 # series longer than context+horizon are split into up to N RANDOM windows (stride=0 mode)
+
+  # --- rolling / strided forecasting ---------------------------------------
+  # stride = 0 (default): keep the original behaviour -- up to
+  #   max_windows_per_series RANDOM cutoff positions per series.
+  # stride > 0: make a forecast every `stride` steps along each series (a rolling
+  #   origin). A series of length context+horizon+K yields ~K/stride windows, so
+  #   stride 1 is the densest and larger strides thin it out. This can balloon,
+  #   so cap the total per group with max_forecasts_per_group.
+  stride: 0
+  max_forecasts_per_group: null  # int cap on total forecast windows per group (null = no cap)
+
+  # Per-context (per-series) cap, used only when max_forecasts_per_group is null.
+  # Keeps the FIRST N windows of each series (offset 0, stride, 2*stride, ...) --
+  # deterministic, not a random subsample. If BOTH caps are set a warning is
+  # emitted and max_forecasts_per_group wins.
+  max_forecasts_per_context: null
+
+  # Which lead times (1-based) to actually store. null = store the full
+  # 1..horizon grid. A sparse list (e.g. [1,2,3,4,5,6,7,24,48]) keeps the
+  # forecast file small when only some lead times are analysed; values past a
+  # group's horizon are ignored. The model always predicts the full horizon;
+  # only the saved slice is subsampled.
+  save_horizons: null
 
 # Each entry below becomes one (dataset, freq) GROUP. Groups give the data its
 # structure: series in the same group share a domain, source, and sampling

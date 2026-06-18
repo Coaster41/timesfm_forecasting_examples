@@ -44,10 +44,15 @@ def coverage_by_level(quantiles, actuals, levels) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def coverage_by_lead(quantiles, actuals, levels) -> pd.DataFrame:
-    """Empirical coverage per (level, lead_time)."""
+def coverage_by_lead(quantiles, actuals, levels, lead_time=None) -> pd.DataFrame:
+    """Empirical coverage per (level, lead_time).
+
+    ``lead_time`` labels the H columns; pass a group's stored ``lead_time`` so a
+    sparse ``save_horizons`` grid is reported with the true lead values instead
+    of positional 1..H. Defaults to 1..H."""
     actuals = np.asarray(actuals, dtype=np.float64)
     H = actuals.shape[1]
+    leads = np.arange(1, H + 1) if lead_time is None else np.asarray(lead_time)
     mask = ~np.isnan(actuals)
     rows = []
     for qi, q in enumerate(levels):
@@ -56,7 +61,7 @@ def coverage_by_lead(quantiles, actuals, levels) -> pd.DataFrame:
         for h in range(H):
             denom = mask[:, h].sum()
             cov = below[:, h].sum() / denom if denom else np.nan
-            rows.append({"level": float(q), "lead_time": h + 1, "coverage": float(cov)})
+            rows.append({"level": float(q), "lead_time": int(leads[h]), "coverage": float(cov)})
     return pd.DataFrame(rows)
 
 
@@ -142,10 +147,11 @@ def summary(quantiles, actuals, levels) -> dict:
 def evaluate_group(group: dict, levels) -> dict:
     """Convenience wrapper: run every metric for one loaded forecast group."""
     q, a = group["quantiles"], group["actuals"]
+    lead = group.get("lead_time")
     return {
         "summary": summary(q, a, levels),
         "coverage_by_level": coverage_by_level(q, a, levels),
-        "coverage_by_lead": coverage_by_lead(q, a, levels),
+        "coverage_by_lead": coverage_by_lead(q, a, levels, lead),
         "pinball_by_level": pinball_by_level(q, a, levels),
         "interval_coverage": interval_coverage(q, a, levels),
         "pce": pce(q, a, levels),

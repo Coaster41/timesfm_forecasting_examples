@@ -16,8 +16,13 @@ function data = load_forecasts(path)
 %                         actuals       [n x H]
 %                         point         [n x H]
 %                         quantiles     [n x Q x H]
-%                         lead_time     [H x 1]
-%                         attrs         struct (dataset/domain/freq/horizon)
+%                         lead_time     [H x 1]   stored lead times (1..horizon,
+%                                                 or a sparse save_horizons subset)
+%                         attrs         struct (dataset/domain/freq/horizon/stride)
+%
+%   With forecast.stride > 0 a series contributes several rows (rolling cutoffs)
+%   sharing series_id and distinguished by cutoff_offset. H is the number of
+%   STORED lead times (== numel(lead_time)), which may be a sparse subset.
 %
 %   HDF5 is row-major and MATLAB is column-major, so h5read returns arrays with
 %   reversed dimensions (a Python [n, Q, H] array comes back as [H, Q, n]). This
@@ -74,7 +79,7 @@ end
 
 function attrs = read_attrs(path, groupPath)
     attrs = struct();
-    names = {'dataset', 'domain', 'freq', 'horizon'};
+    names = {'dataset', 'domain', 'freq', 'horizon', 'stride'};
     for j = 1:numel(names)
         try
             v = h5readatt(path, groupPath, names{j});

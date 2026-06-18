@@ -37,7 +37,27 @@ forecast:
   quantile_levels: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
   device: cuda:7            # set to a free GPU (cuda:N) or "cpu"
   batch_size: 64
-  max_windows_per_series: 3 # long series yield up to 3 calibration windows each
+  max_windows_per_series: null # long series yield up to 3 calibration windows each
+  devices: [cuda:0, cuda:1, cuda:2]             # optional list for multi-GPU, e.g. [cuda:6, cuda:7]; overrides device when set
+  stride: 1
+  max_forecasts_per_group: null  # int cap on total forecast windows per group (null = no cap)
+  max_forecasts_per_context: 128   # used when *_per_group is null: keep the first N
+                                 # windows per series (deterministic, not random)
+  save_horizons: [1,2,3,4,5,6,7,24,48]
+
+  # --- rolling / strided forecasting ---------------------------------------
+  # stride = 0 (default): keep the original behaviour -- up to
+  #   max_windows_per_series RANDOM cutoff positions per series.
+  # stride > 0: make a forecast every `stride` steps along each series (a rolling
+  #   origin). A series of length context+horizon+K yields ~K/stride windows, so
+  #   stride 1 is the densest and larger strides thin it out. This can balloon,
+  #   so cap the total per group with max_forecasts_per_group.
+
+  # Which lead times (1-based) to actually store. null = store the full
+  # 1..horizon grid. A sparse list (e.g. [1,2,3,4,5,6,7,24,48]) keeps the
+  # forecast file small when only some lead times are analysed; values past a
+  # group's horizon are ignored. The model always predicts the full horizon;
+  # only the saved slice is subsampled.
 
 # horizon is fixed to 128 for every group, per request.
 #
@@ -50,26 +70,26 @@ forecast:
 #   hierarchy   nested:  hierarchical_sales item_ids parse to QTY/store/item levels
 groups:
   # --- Energy: 370 Portuguese electricity meters, two cadences (same meters) ---
-  - {dataset: electricity,    freq: H,   domain: Energy,    horizon: 128}  # 370 x 35064
-  - {dataset: electricity,    freq: 15T, domain: Energy,    horizon: 128}  # 370 x 140256
+  - {dataset: electricity,    freq: H,   domain: Energy,    horizon: 48}  # 370 x 35064
+  - {dataset: electricity,    freq: 15T, domain: Energy,    horizon: 48}  # 370 x 140256
   # --- Energy: 137 solar PV plants (one US state), two cadences (same plants) ---
-  - {dataset: solar,          freq: H,   domain: Energy,    horizon: 128}  # 137 x 8760
-  - {dataset: solar,          freq: 10T, domain: Energy,    horizon: 128}  # 137 x 52560
+  - {dataset: solar,          freq: H,   domain: Energy,    horizon: 48}  # 137 x 8760
+  - {dataset: solar,          freq: 10T, domain: Energy,    horizon: 48}  # 137 x 52560
   # --- Transport: 323 Seattle freeway loop detectors, two cadences (same sensors) ---
-  - {dataset: LOOP_SEATTLE,   freq: H,   domain: Transport, horizon: 128}  # 323 x 8760
-  - {dataset: LOOP_SEATTLE,   freq: 5T,  domain: Transport, horizon: 128}  # 323 x 105120
+  - {dataset: LOOP_SEATTLE,   freq: H,   domain: Transport, horizon: 48}  # 323 x 8760
+  - {dataset: LOOP_SEATTLE,   freq: 5T,  domain: Transport, horizon: 48}  # 323 x 105120
   # --- Transport: 156 Shenzhen taxi road-speed sensors ---
-  - {dataset: SZ_TAXI,        freq: 15T, domain: Transport, horizon: 128}  # 156 x 2976
+  - {dataset: SZ_TAXI,        freq: 15T, domain: Transport, horizon: 48}  # 156 x 2976
   # --- Transport: 30 dense urban traffic sensors (small but distinct group) ---
-  - {dataset: M_DENSE,        freq: H,   domain: Transport, horizon: 128}  # 30 x 17520
+  - {dataset: M_DENSE,        freq: H,   domain: Transport, horizon: 48}  # 30 x 17520
   # --- Nature/Air: 270 air-quality stations (Beijing + London), has missing values ---
-  - {dataset: kdd_cup_2018_with_missing, freq: H, domain: Nature, horizon: 128}  # 270 x ~10898
+  - {dataset: kdd_cup_2018_with_missing, freq: H, domain: Nature, horizon: 48}  # 270 x ~10898
   # --- Sales: 118 product-store sales series; COUNT data, HIERARCHICAL item_ids ---
-  - {dataset: hierarchical_sales, freq: D, domain: Sales, horizon: 128, hierarchical: true}  # 118 x 1825
+  - {dataset: hierarchical_sales, freq: D, domain: Sales, horizon: 48, hierarchical: true}  # 118 x 1825
   # --- Econ/Finance: M4 series long enough to keep (min_length filters the rest) ---
-  - {dataset: m4_daily,  freq: null, domain: Econ-Fin, horizon: 128}  # ~1000 of 2663 series >= 1000
-  - {dataset: m4_hourly, freq: null, domain: Econ-Fin, horizon: 128}  # 245 of 414 series >= 1000
-  - {dataset: m4_weekly, freq: null, domain: Econ-Fin, horizon: 128}  # 168 of 359 series >= 1000
+  - {dataset: m4_daily,  freq: null, domain: Econ-Fin, horizon: 48}  # ~1000 of 2663 series >= 1000
+  - {dataset: m4_hourly, freq: null, domain: Econ-Fin, horizon: 48}  # 245 of 414 series >= 1000
+  - {dataset: m4_weekly, freq: null, domain: Econ-Fin, horizon: 48}  # 168 of 359 series >= 1000
 
 # ----------------------------------------------------------------------------
 # SELECTION NOTES  (scan: scripts ad-hoc; numbers are series_count x length)
