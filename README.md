@@ -48,7 +48,12 @@ scripts/
 notebooks/
   01_explore_data.ipynb        groupings + example series
   02_visualize_forecasts.ipynb forecast fans + calibration diagnostics
-matlab/load_example.m      read the HDF5 outputs from MATLAB
+matlab/                    MATLAB port (no Python needed to evaluate/visualise)
+  evaluate.m               metrics -> results/metrics/*.csv (port of 03_evaluate)
+  explore_data.m           port of notebook 01
+  visualize_forecasts.m    port of notebook 02
+  load_example.m           minimal single-group read + forecast-fan plot
+  +tff/                    the package (load_forecasts, metrics, …)
 data/, results/            generated outputs (gitignored)
 ```
 
@@ -108,9 +113,25 @@ they read with plain `h5py` (Python) or `h5read` (MATLAB, no toolbox needed).
 
 `data/raw/series.h5` holds the full input series (`/<group>/target [n, L]` +
 `length [n]`), and `data/raw/metadata.csv` is the series-level grouping table —
-the index for slicing the data multiple ways. See `matlab/load_example.m` for a
-MATLAB read + forecast-fan plot. (MATLAB returns dimensions reversed vs Python
-because of row/column-major order.)
+the index for slicing the data multiple ways. (MATLAB `h5read` returns
+dimensions reversed vs Python because of row/column-major order.)
+
+### Using it from MATLAB
+
+The `matlab/` folder is a self-contained port that reads these HDF5 files and
+reproduces the evaluation stage and the notebooks — no Python required once the
+forecasts exist. Base MATLAB only (no toolboxes):
+
+```matlab
+cd matlab
+evaluate              % metrics -> results/metrics/*.csv (same output as 03_evaluate.py)
+explore_data          % groupings + example series      (notebook 01)
+visualize_forecasts   % forecast fans + calibration      (notebook 02)
+```
+
+See `matlab/README.md` for details. `matlab/load_example.m` remains a minimal
+single-group read in the native (reversed) orientation; `tff.load_forecasts`
+permutes arrays back to the Python layout shown above.
 
 ## Notes
 
