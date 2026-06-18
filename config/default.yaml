@@ -26,8 +26,9 @@ dataset:
 forecast:
   context_length: 2048      # max number of past values fed to the model
   quantile_levels: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]  # 9 deciles, median at index 4
-  device: cuda:6            # set to a free GPU (cuda:N) or "cpu"
+  device: cuda:7            # set to a free GPU (cuda:N) or "cpu"
   batch_size: 64
+  max_windows_per_series: 3 # series longer than context+horizon are split into up to N random windows
 
 # Each entry below becomes one (dataset, freq) GROUP. Groups give the data its
 # structure: series in the same group share a domain, source, and sampling

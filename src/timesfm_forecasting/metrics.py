@@ -93,10 +93,35 @@ def interval_coverage(quantiles, actuals, levels) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def summary(quantiles, actuals, levels) -> dict:
-    """Headline numbers: mean weighted quantile loss, mean absolute calibration
-    error, and median (point) MAE."""
+def pce(quantiles, actuals, levels) -> float:
+    """Probabilistic Calibration Error (PCE).
+
+    PCE = (1/|Q|) * sum_{q in Q} |q - empirical_coverage(q)|
+
+    Measures the mean absolute gap between nominal and empirical CDFs.
+    Bounded in [0, 0.5]; lower is better-calibrated.
+    """
     cov = coverage_by_level(quantiles, actuals, levels)
+    return float(cov["gap"].abs().mean())
+
+
+def cce(quantiles, actuals, levels) -> float:
+    """Centered Calibration Error (CCE).
+
+    CCE = (1/|S|) * sum_{s in S} (s - empirical_interval_coverage(s))
+
+    Measures systematic directional miscalibration of central intervals.
+    Positive -> overconfident (model intervals are too narrow; under-covers);
+    negative -> underconfident (model intervals are too wide; over-covers).
+    """
+    ic = interval_coverage(quantiles, actuals, levels)
+    if ic.empty:
+        return float("nan")
+    return float((ic["nominal"] - ic["coverage"]).mean())
+
+
+def summary(quantiles, actuals, levels) -> dict:
+    """Headline numbers: wQL, PCE, CCE, and median (point) MAE."""
     pin = pinball_by_level(quantiles, actuals, levels)
     actuals = np.asarray(actuals, dtype=np.float64)
     mask = ~np.isnan(actuals)
@@ -107,7 +132,8 @@ def summary(quantiles, actuals, levels) -> dict:
     return {
         "wql": float(2.0 * pin["pinball"].mean()),     # CRPS-like aggregate
         "wql_normalized": float(2.0 * pin["pinball"].mean() / scale),
-        "mean_abs_calibration_error": float(cov["gap"].abs().mean()),
+        "pce": pce(quantiles, actuals, levels),
+        "cce": cce(quantiles, actuals, levels),
         "median_mae": float(mae),
         "n_obs": int(mask.sum()),
     }
@@ -122,4 +148,6 @@ def evaluate_group(group: dict, levels) -> dict:
         "coverage_by_lead": coverage_by_lead(q, a, levels),
         "pinball_by_level": pinball_by_level(q, a, levels),
         "interval_coverage": interval_coverage(q, a, levels),
+        "pce": pce(q, a, levels),
+        "cce": cce(q, a, levels),
     }

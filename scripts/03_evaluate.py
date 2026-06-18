@@ -44,7 +44,7 @@ def main() -> None:
             df.insert(0, "group_id", gid)
             store.append(df)
         print(f"  [{gid}] wQL={s['wql']:.4f}  "
-              f"calib_err={s['mean_abs_calibration_error']:.4f}  MAE={s['median_mae']:.4f}")
+              f"PCE={s['pce']:.4f}  MAE={s['median_mae']:.4f}")
 
     out = cfg.results_dir / "metrics"
     out.mkdir(parents=True, exist_ok=True)
@@ -55,7 +55,7 @@ def main() -> None:
     pd.concat(ic).to_csv(out / "interval_coverage.csv", index=False)
 
     print(f"\nWrote metric CSVs to {out}")
-    overall = pd.DataFrame(summaries)[["wql", "mean_abs_calibration_error", "median_mae"]].mean()
+    overall = pd.DataFrame(summaries)[["wql", "pce", "median_mae"]].mean()
     print("\nMacro-average across groups:")
     print(overall.to_string())
 

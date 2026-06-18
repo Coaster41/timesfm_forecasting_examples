@@ -18,14 +18,15 @@ raw file (data/raw/series.h5)::
 
 forecast file (data/forecasts/forecasts.h5)::
 
-    /quantile_levels    [Q]
-    /<group>/series_id  [n]
-    /<group>/context    [n, C]   context fed to the model, NaN-padded on the LEFT
-    /<group>/ctx_length [n]      true context length (last value is time T)
-    /<group>/actuals    [n, H]   ground truth for T+1 .. T+H
-    /<group>/point      [n, H]   point/mean forecast
-    /<group>/quantiles  [n, Q, H]
-    /<group>/lead_time  [H]      1 .. H
+    /quantile_levels        [Q]
+    /<group>/series_id      [n]   original series id (repeated when a series has >1 window)
+    /<group>/cutoff_offset  [n]   steps before the natural series end where the cutoff falls (0 = natural end)
+    /<group>/context        [n, C]   context fed to the model, NaN-padded on the LEFT
+    /<group>/ctx_length     [n]      true context length (last value is time T)
+    /<group>/actuals        [n, H]   ground truth for T+1 .. T+H
+    /<group>/point          [n, H]   point/mean forecast
+    /<group>/quantiles      [n, Q, H]
+    /<group>/lead_time      [H]      1 .. H
     attrs: dataset, domain, freq, horizon
 """
 from __future__ import annotations
@@ -105,6 +106,8 @@ def save_forecasts(path, quantile_levels, group_results: dict) -> None:
             ctx, ctx_len = _pad_left(res["context"])
             H = res["quantiles"].shape[-1]
             g.create_dataset("series_id", data=np.asarray(res["series_id"], dtype=np.int64))
+            if "cutoff_offset" in res:
+                g.create_dataset("cutoff_offset", data=np.asarray(res["cutoff_offset"], dtype=np.int64))
             g.create_dataset("context", data=ctx, compression="gzip")
             g.create_dataset("ctx_length", data=ctx_len)
             g.create_dataset("actuals", data=np.asarray(res["actuals"], dtype=np.float32), compression="gzip")
@@ -126,8 +129,10 @@ def load_forecasts(path) -> dict:
             if gid == "quantile_levels":
                 continue
             g = f[gid]
+            n = g["series_id"].shape[0]
             out["groups"][gid] = {
                 "series_id": g["series_id"][:],
+                "cutoff_offset": g["cutoff_offset"][:] if "cutoff_offset" in g else np.zeros(n, dtype=np.int64),
                 "context": g["context"][:],
                 "ctx_length": g["ctx_length"][:],
                 "actuals": g["actuals"][:],

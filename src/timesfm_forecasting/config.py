@@ -49,6 +49,7 @@ class Config:
     quantile_levels: list[float]
     device: str
     batch_size: int
+    max_windows_per_series: int
 
     groups: list[GroupSpec] = field(default_factory=list)
     raw: dict[str, Any] = field(default_factory=dict)
@@ -97,6 +98,7 @@ def load_config(path: str | Path = "config/default.yaml") -> Config:
         quantile_levels=[float(q) for q in fc["quantile_levels"]],
         device=str(fc["device"]),
         batch_size=int(fc["batch_size"]),
+        max_windows_per_series=int(fc.get("max_windows_per_series", 1)),
         groups=groups,
         raw=raw,
     )

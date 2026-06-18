@@ -1,0 +1,119 @@
+# Grouped, long-series configuration for the TimesFM calibration pipeline.
+#
+# Goal of this config (vs. config/default.yaml):
+#   * ~3.6k forecasting tasks across many *related* groups of different sizes
+#     (370, 323, 270, 156, 137, 118, 30, ... series per group) so calibration
+#     can be sliced by domain / source / frequency / hierarchy.
+#   * Every series is LONG: a global min_length of 1000 means essentially all
+#     contexts are >= 1000 observations (most are far longer -- 8k..140k).
+#   * A single, fixed horizon of 128 for every group (per request).
+#
+# Selection was driven by scanning the whole giftevaltest corpus for
+# (univariate, length >= 1000, genuinely grouped) datasets. See the long note at
+# the bottom for what was included / excluded and why, plus external count-data
+# datasets worth downloading.
+#
+# Usage:
+#   python scripts/01_build_dataset.py  --config config/grouped_long.yaml
+#   python scripts/02_run_forecasts.py  --config config/grouped_long.yaml --device cuda:6
+#   python scripts/03_evaluate.py       --config config/grouped_long.yaml
+# (smoke test: add --max-per-group 5 to stage 01)
+
+paths:
+  gifteval_test_dir: /srv/disk00/ctadler/uni2ts/datasets/giftevaltest
+  gifteval_pretrain_dir: /srv/disk00/ctadler/uni2ts/datasets/giftevalpretrain
+  raw_file: data/raw/series_grouped_long.h5
+  forecast_file: data/forecasts/forecasts_grouped_long.h5
+  results_dir: results/grouped_long
+
+dataset:
+  min_length: 1000          # keep only series with >= 1000 observations
+  max_series_per_group: 300 # generous per-group cap (only m4_daily hits it)
+  max_total_series: 6000    # global headroom; the groups below sum to ~3.6k
+  seed: 0
+
+forecast:
+  context_length: 2048      # long contexts; uniform-length groups => one compile bucket
+  quantile_levels: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+  device: cuda:7            # set to a free GPU (cuda:N) or "cpu"
+  batch_size: 64
+  max_windows_per_series: 3 # long series yield up to 3 calibration windows each
+
+# horizon is fixed to 128 for every group, per request.
+#
+# Grouping axes available downstream (recorded in metadata.csv):
+#   domain      coarse:  Energy / Transport / Nature / Sales / Econ-Fin
+#   dataset     source:  one provider/sensor network per dataset
+#   freq        cadence: same physical sources also appear at a 2nd frequency
+#               (electricity/solar/LOOP_SEATTLE) -- a clean "same series, different
+#               sampling rate" axis for robustness/calibration comparisons
+#   hierarchy   nested:  hierarchical_sales item_ids parse to QTY/store/item levels
+groups:
+  # --- Energy: 370 Portuguese electricity meters, two cadences (same meters) ---
+  - {dataset: electricity,    freq: H,   domain: Energy,    horizon: 128}  # 370 x 35064
+  - {dataset: electricity,    freq: 15T, domain: Energy,    horizon: 128}  # 370 x 140256
+  # --- Energy: 137 solar PV plants (one US state), two cadences (same plants) ---
+  - {dataset: solar,          freq: H,   domain: Energy,    horizon: 128}  # 137 x 8760
+  - {dataset: solar,          freq: 10T, domain: Energy,    horizon: 128}  # 137 x 52560
+  # --- Transport: 323 Seattle freeway loop detectors, two cadences (same sensors) ---
+  - {dataset: LOOP_SEATTLE,   freq: H,   domain: Transport, horizon: 128}  # 323 x 8760
+  - {dataset: LOOP_SEATTLE,   freq: 5T,  domain: Transport, horizon: 128}  # 323 x 105120
+  # --- Transport: 156 Shenzhen taxi road-speed sensors ---
+  - {dataset: SZ_TAXI,        freq: 15T, domain: Transport, horizon: 128}  # 156 x 2976
+  # --- Transport: 30 dense urban traffic sensors (small but distinct group) ---
+  - {dataset: M_DENSE,        freq: H,   domain: Transport, horizon: 128}  # 30 x 17520
+  # --- Nature/Air: 270 air-quality stations (Beijing + London), has missing values ---
+  - {dataset: kdd_cup_2018_with_missing, freq: H, domain: Nature, horizon: 128}  # 270 x ~10898
+  # --- Sales: 118 product-store sales series; COUNT data, HIERARCHICAL item_ids ---
+  - {dataset: hierarchical_sales, freq: D, domain: Sales, horizon: 128, hierarchical: true}  # 118 x 1825
+  # --- Econ/Finance: M4 series long enough to keep (min_length filters the rest) ---
+  - {dataset: m4_daily,  freq: null, domain: Econ-Fin, horizon: 128}  # ~1000 of 2663 series >= 1000
+  - {dataset: m4_hourly, freq: null, domain: Econ-Fin, horizon: 128}  # 245 of 414 series >= 1000
+  - {dataset: m4_weekly, freq: null, domain: Econ-Fin, horizon: 128}  # 168 of 359 series >= 1000
+
+# ----------------------------------------------------------------------------
+# SELECTION NOTES  (scan: scripts ad-hoc; numbers are series_count x length)
+# ----------------------------------------------------------------------------
+# INCLUDED (univariate, length >= 1000, real group structure):
+#   electricity   370 meters    H 35064 / 15T 140256   energy, one network
+#   solar         137 plants    H 8760  / 10T 52560     energy, one network
+#   LOOP_SEATTLE  323 detectors H 8760  / 5T 105120     transport, one road net
+#   SZ_TAXI       156 sensors   15T 2976                transport, one city
+#   M_DENSE        30 sensors   H 17520                 transport (small group)
+#   kdd_cup_2018  270 stations  H ~10898 (w/ missing)   air quality, 2 cities
+#   hierarchical_sales 118      D 1825                  COUNT + HIERARCHY (QTY/store/item)
+#   m4_daily/hourly/weekly      mixed, >=1000 kept      econ/finance volume
+#   => ~3.6k tasks, ~2.8k distinct underlying series.
+#
+# Multi-frequency note: electricity/solar/LOOP_SEATTLE appear at two cadences
+# that are the SAME physical sources resampled. They are counted as separate
+# forecasting tasks (and give a nice "same series, different sampling" axis), not
+# as new underlying series. Daily/weekly resamples of these were dropped to
+# avoid triple-counting the same sources.
+#
+# EXCLUDED and why:
+#   * Multivariate telemetry -- bitbrains_fast_storage (1250), bitbrains_rnd
+#     (500), bizitobs_* , ett1/ett2, jena_weather. These are LONG and nicely
+#     grouped (e.g. 1250 VMs of length 8640) and would be the single biggest
+#     source of related long series, BUT targets are 2-D [channels, T] and the
+#     current pipeline skips ndim != 1 (data.py). Including them needs a
+#     channel-flattening loader branch -- recommended as the next extension.
+#   * Too short for the >=1000 rule (otherwise good count/grouped data):
+#     car_parts_with_missing (2674 x 51), covid_deaths (266 x 212),
+#     hospital (767 x 84), restaurant (807 x ~296), temperature_rain (32072 x 725),
+#     m4_monthly/quarterly/yearly (median 216/96/35). Drop min_length if you want
+#     these count panels.
+#   * Single-series (no group): saugeenday, us_births, bizitobs_application,
+#     bizitobs_l2c, and the per-freq ett/jena single items.
+#
+# EXTERNAL count-data datasets worth downloading (NOT present locally; same
+# arrow/tsf format as gift-eval via the Monash archive, so they drop into a
+# groups: entry with no loader change):
+#   * M5 / Walmart -- 30,490 daily unit-sale COUNT series, up to 1,941 days,
+#     deep hierarchy (item/dept/cat x store/state). Ideal fit for "thousands of
+#     related long count series with hierarchical grouping".
+#   * Kaggle Web Traffic (Wikipedia) -- ~145k daily page-view COUNT series,
+#     ~803 days; group by article/access/agent. Monash "kaggle web traffic
+#     daily (no missing)" version is pre-cleaned.
+#   * Corporacion Favorita grocery -- daily store x family sales counts, 4 yrs.
+#   * Rossmann store sales -- 1,115 stores, daily, 2013-2015.
